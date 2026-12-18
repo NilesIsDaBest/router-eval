@@ -9,7 +9,7 @@ from rich.table import Table
 
 from router_eval.router import SmartModelRouter
 from router_eval.runner import EvalRunner, OpenRouterCodeGenerator, build_leaderboard
-from router_eval.schemas import ModelProfile
+from router_eval.schemas import LeaderboardEntry, ModelProfile
 from router_eval.tasks import BUILTIN_TASKS
 
 DEFAULT_PROFILES = [
@@ -32,12 +32,18 @@ def main() -> int:
 
     route_p = sub.add_parser("route", help="Show which model the Smart Router selects for a prompt.")
     route_p.add_argument("prompt", help="Coding prompt to classify and route.")
+    route_p.add_argument("--results", default="eval_results.json", help="Optional benchmark results file.")
 
     args = parser.parse_args()
     console = Console()
 
     if args.command == "route":
-        router = SmartModelRouter(profiles=DEFAULT_PROFILES)
+        leaderboard: list[LeaderboardEntry] | None = None
+        results_path = Path(args.results)
+        if results_path.exists():
+            raw = json.loads(results_path.read_text(encoding="utf-8"))
+            leaderboard = [LeaderboardEntry.model_validate(e) for e in raw.get("leaderboard", [])]
+        router = SmartModelRouter(profiles=DEFAULT_PROFILES, leaderboard=leaderboard)
         decision = router.route(args.prompt)
         console.print(f"[bold cyan]Difficulty:[/bold cyan] {decision.difficulty}")
         console.print(f"[bold green]Selected:[/bold green] {decision.selected_model}")
@@ -45,7 +51,8 @@ def main() -> int:
         console.print(f"[dim]Reason:[/dim] {decision.reason}")
         return 0
 
-    profiles = [ModelProfile(model_id=m, tier="hard") for m in args.models]
+    known_by_id = {p.model_id: p for p in DEFAULT_PROFILES}
+    profiles = [known_by_id.get(m, ModelProfile(model_id=m, tier="medium")) for m in args.models]
     generator = OpenRouterCodeGenerator()
     runner = EvalRunner(generator=generator)
     results = runner.run_benchmark(BUILTIN_TASKS, profiles)
@@ -83,3 +90,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

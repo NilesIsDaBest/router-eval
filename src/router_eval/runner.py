@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -32,6 +33,7 @@ class OpenRouterCodeGenerator:
         if not self.api_key:
             raise ValueError("OPENROUTER_API_KEY is required for OpenRouterCodeGenerator.")
         self.timeout_seconds = timeout_seconds
+        self._http = httpx.Client(timeout=self.timeout_seconds)
 
     def generate(self, model_id: str, prompt: str) -> CodeGenResponse:
         payload = {
@@ -51,9 +53,8 @@ class OpenRouterCodeGenerator:
             "X-Title": "RouterEval",
         }
         t0 = time.perf_counter()
-        with httpx.Client(timeout=self.timeout_seconds) as client:
-            resp = client.post(self.API_URL, json=payload, headers=headers)
-            resp.raise_for_status()
+        resp = self._http.post(self.API_URL, json=payload, headers=headers)
+        resp.raise_for_status()
         latency_ms = int((time.perf_counter() - t0) * 1000)
 
         data = resp.json()
@@ -68,46 +69,44 @@ class OpenRouterCodeGenerator:
 
 
 class EvalRunner:
-    def __init__(self, generator: CodeGenerator) -> None:
+    def __init__(self, generator: CodeGenerator, max_workers: int = 6) -> None:
         self.generator = generator
+        self.max_workers = max_workers
+
+    def _run_one(self, model: ModelProfile, task: EvalTask) -> TaskRunResult:
+        try:
+            gen = self.generator.generate(model.model_id, task.prompt)
+            passed, err = evaluate_solution(task, gen.code)
+            cost = model.estimate_cost(gen.prompt_tokens, gen.completion_tokens)
+            return TaskRunResult(
+                task_id=task.task_id,
+                difficulty=task.difficulty,
+                model_id=model.model_id,
+                passed=passed,
+                latency_ms=gen.latency_ms,
+                prompt_tokens=gen.prompt_tokens,
+                completion_tokens=gen.completion_tokens,
+                cost_usd=cost,
+                error_summary=err,
+            )
+        except Exception as exc:
+            return TaskRunResult(
+                task_id=task.task_id,
+                difficulty=task.difficulty,
+                model_id=model.model_id,
+                passed=False,
+                latency_ms=0,
+                error_summary=str(exc)[:300],
+            )
 
     def run_benchmark(
         self,
         tasks: list[EvalTask],
         models: list[ModelProfile],
     ) -> list[TaskRunResult]:
-        results: list[TaskRunResult] = []
-        for model in models:
-            for task in tasks:
-                try:
-                    gen = self.generator.generate(model.model_id, task.prompt)
-                    passed, err = evaluate_solution(task, gen.code)
-                    cost = model.estimate_cost(gen.prompt_tokens, gen.completion_tokens)
-                    results.append(
-                        TaskRunResult(
-                            task_id=task.task_id,
-                            difficulty=task.difficulty,
-                            model_id=model.model_id,
-                            passed=passed,
-                            latency_ms=gen.latency_ms,
-                            prompt_tokens=gen.prompt_tokens,
-                            completion_tokens=gen.completion_tokens,
-                            cost_usd=cost,
-                            error_summary=err,
-                        )
-                    )
-                except Exception as exc:
-                    results.append(
-                        TaskRunResult(
-                            task_id=task.task_id,
-                            difficulty=task.difficulty,
-                            model_id=model.model_id,
-                            passed=False,
-                            latency_ms=0,
-                            error_summary=str(exc)[:300],
-                        )
-                    )
-        return results
+        pairs = [(model, task) for model in models for task in tasks]
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            return list(pool.map(lambda pair: self._run_one(pair[0], pair[1]), pairs))
 
 
 def build_leaderboard(results: list[TaskRunResult]) -> list[LeaderboardEntry]:
@@ -133,3 +132,4 @@ def build_leaderboard(results: list[TaskRunResult]) -> list[LeaderboardEntry]:
         )
 
     return sorted(entries, key=lambda e: (-e.pass_at_1, e.total_cost_usd, e.avg_latency_ms))
+

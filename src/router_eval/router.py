@@ -63,3 +63,4 @@ class SmartModelRouter:
                 f"(tier={selected.tier}, est=${selected.input_cost_per_1m + selected.output_cost_per_1m:.2f}/1M)."
             ),
         )
+

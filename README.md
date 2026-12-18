@@ -32,3 +32,4 @@ routereval route "Build a thread-safe sliding window rate limiter"
 export OPENROUTER_API_KEY="sk-or-..."
 routereval bench --models qwen/qwen-2.5-7b-instruct:free meta-llama/llama-3.3-70b-instruct:free
 ```
+

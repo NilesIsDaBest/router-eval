@@ -38,3 +38,4 @@ def evaluate_solution(task: EvalTask, raw_code: str, timeout_seconds: int = 15) 
             return True, ""
         err = (proc.stdout + "\n" + proc.stderr).strip()
         return False, err[:400]
+

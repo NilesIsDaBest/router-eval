@@ -54,3 +54,4 @@ class RoutingDecision(BaseModel):
     selected_model: str
     fallback_chain: list[str] = Field(default_factory=list)
     reason: str
+

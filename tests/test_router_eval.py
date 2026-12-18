@@ -117,3 +117,4 @@ def test_smart_router_optimizes_cost_and_escalates_on_hard_tasks() -> None:
     hard_decision = router.route("Build a thread-safe distributed rate limiter.")
     assert hard_decision.difficulty == "hard"
     assert hard_decision.selected_model == "flagship-pro"
+

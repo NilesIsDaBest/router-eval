@@ -9,3 +9,4 @@
   - `router.py`: `SmartModelRouter` with prompt complexity classification, accuracy-threshold filtering, and fallback escalation chain.
   - `cli.py`: Rich Leaderboard table and `route` command.
 - **Verification** (`tests/test_router_eval.py`): Added deterministic `pytest` tests for sandbox evaluation, leaderboard ranking, and cost/difficulty routing.
+
