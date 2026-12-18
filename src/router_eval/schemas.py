@@ -45,6 +45,7 @@ class LeaderboardEntry(BaseModel):
     tasks_run: int
     tasks_passed: int
     pass_at_1: float
+    pass_by_difficulty: dict[Difficulty, float] = Field(default_factory=dict)
     avg_latency_ms: int
     total_cost_usd: float
 
@@ -53,5 +54,15 @@ class RoutingDecision(BaseModel):
     difficulty: Difficulty
     selected_model: str
     fallback_chain: list[str] = Field(default_factory=list)
+    estimated_savings_pct: float = 0.0
     reason: str
 
+
+class ExecutionOutcome(BaseModel):
+    task_id: str
+    passed: bool
+    final_model: str
+    models_tried: list[str] = Field(default_factory=list)
+    total_latency_ms: int = 0
+    total_cost_usd: float = 0.0
+    error_summary: str = ""

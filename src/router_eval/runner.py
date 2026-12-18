@@ -9,7 +9,7 @@ from typing import Protocol
 import httpx
 
 from router_eval.evaluator import evaluate_solution
-from router_eval.schemas import EvalTask, LeaderboardEntry, ModelProfile, TaskRunResult
+from router_eval.schemas import Difficulty, EvalTask, LeaderboardEntry, ModelProfile, TaskRunResult
 
 
 @dataclass
@@ -120,16 +120,93 @@ def build_leaderboard(results: list[TaskRunResult]) -> list[LeaderboardEntry]:
         total = len(runs)
         avg_lat = int(sum(r.latency_ms for r in runs) / total) if total else 0
         total_cost = sum(r.cost_usd for r in runs)
+
+        pass_by_diff: dict[Difficulty, float] = {}
+        for diff in ("easy", "medium", "hard"):
+            diff_runs = [r for r in runs if r.difficulty == diff]
+            if diff_runs:
+                pass_by_diff[diff] = round(sum(1 for r in diff_runs if r.passed) / len(diff_runs), 4)
+
         entries.append(
             LeaderboardEntry(
                 model_id=model_id,
                 tasks_run=total,
                 tasks_passed=passed_count,
                 pass_at_1=round(passed_count / total, 4) if total else 0.0,
+                pass_by_difficulty=pass_by_diff,
                 avg_latency_ms=avg_lat,
                 total_cost_usd=round(total_cost, 6),
             )
         )
 
     return sorted(entries, key=lambda e: (-e.pass_at_1, e.total_cost_usd, e.avg_latency_ms))
+
+
+class DemoCodeGenerator:
+    """Offline demo generator simulating cheap-fast, mid-balanced, and flagship-pro tiers."""
+
+    def generate(self, model_id: str, prompt: str) -> CodeGenResponse:
+        if "slugify" in prompt:
+            code = (
+                "import re\n"
+                "def slugify(text: str) -> str:\n"
+                "    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')\n"
+            )
+            return CodeGenResponse(code=code, prompt_tokens=150, completion_tokens=60, latency_ms=180)
+
+        if model_id == "demo/cheap-fast":
+            return CodeGenResponse(code="def stub(): pass\n", prompt_tokens=150, completion_tokens=30, latency_ms=140)
+
+        if "TTLCache" in prompt:
+            code = (
+                "import time\n"
+                "from collections import OrderedDict\n"
+                "class TTLCache:\n"
+                "    def __init__(self, max_size: int):\n"
+                "        self.max_size = max_size\n"
+                "        self.data = OrderedDict()\n"
+                "    def set(self, key: str, value: object, ttl_seconds: float):\n"
+                "        exp = time.monotonic() + ttl_seconds\n"
+                "        if key in self.data:\n"
+                "            self.data.move_to_end(key)\n"
+                "        self.data[key] = (value, exp)\n"
+                "        while len(self.data) > self.max_size:\n"
+                "            self.data.popitem(last=False)\n"
+                "    def get(self, key: str):\n"
+                "        item = self.data.get(key)\n"
+                "        if not item:\n"
+                "            return None\n"
+                "        val, exp = item\n"
+                "        if time.monotonic() > exp:\n"
+                "            del self.data[key]\n"
+                "            return None\n"
+                "        self.data.move_to_end(key)\n"
+                "        return val\n"
+            )
+            return CodeGenResponse(code=code, prompt_tokens=220, completion_tokens=190, latency_ms=390)
+
+        if model_id == "demo/mid-balanced":
+            return CodeGenResponse(code="class SlidingWindowLimiter: pass\n", prompt_tokens=220, completion_tokens=40, latency_ms=350)
+
+        code = (
+            "import threading, time\n"
+            "from collections import defaultdict, deque\n"
+            "class SlidingWindowLimiter:\n"
+            "    def __init__(self, max_requests: int, window_seconds: float):\n"
+            "        self.max_requests = max_requests\n"
+            "        self.window = window_seconds\n"
+            "        self.hits = defaultdict(deque)\n"
+            "        self.lock = threading.Lock()\n"
+            "    def allow(self, client_id: str, now: float | None = None) -> bool:\n"
+            "        ts = time.monotonic() if now is None else now\n"
+            "        with self.lock:\n"
+            "            q = self.hits[client_id]\n"
+            "            while q and ts - q[0] >= self.window:\n"
+            "                q.popleft()\n"
+            "            if len(q) >= self.max_requests:\n"
+            "                return False\n"
+            "            q.append(ts)\n"
+            "            return True\n"
+        )
+        return CodeGenResponse(code=code, prompt_tokens=260, completion_tokens=210, latency_ms=620)
 

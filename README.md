@@ -24,7 +24,15 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Route a prompt or run a live OpenRouter benchmark:
+Run the offline benchmark & routing demo (no API key required):
+
+```bash
+routereval bench --demo
+routereval route "Write a slugify helper" --demo
+routereval execute lru_cache_ttl --demo
+```
+
+Or run live against OpenRouter:
 
 ```bash
 routereval route "Build a thread-safe sliding window rate limiter"

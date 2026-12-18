@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from router_eval.evaluator import evaluate_solution
 from router_eval.router import SmartModelRouter
-from router_eval.runner import CodeGenResponse, EvalRunner, build_leaderboard
-from router_eval.schemas import ModelProfile
+from router_eval.runner import CodeGenResponse, DemoCodeGenerator, EvalRunner, build_leaderboard
+from router_eval.schemas import LeaderboardEntry, ModelProfile
 from router_eval.tasks import BUILTIN_TASKS
 
 
@@ -117,4 +117,53 @@ def test_smart_router_optimizes_cost_and_escalates_on_hard_tasks() -> None:
     hard_decision = router.route("Build a thread-safe distributed rate limiter.")
     assert hard_decision.difficulty == "hard"
     assert hard_decision.selected_model == "flagship-pro"
+    assert easy_decision.estimated_savings_pct > 90.0
+
+
+def test_per_difficulty_pass_rate_blocks_weak_model_even_with_high_overall() -> None:
+    profiles = [
+        ModelProfile(model_id="mid-balanced", tier="medium", input_cost_per_1m=0.5, output_cost_per_1m=1.0),
+        ModelProfile(model_id="flagship-pro", tier="hard", input_cost_per_1m=2.0, output_cost_per_1m=6.0),
+    ]
+    board = [
+        LeaderboardEntry(
+            model_id="mid-balanced",
+            tasks_run=3,
+            tasks_passed=2,
+            pass_at_1=0.67,
+            pass_by_difficulty={"easy": 1.0, "medium": 1.0, "hard": 0.0},
+            avg_latency_ms=300,
+            total_cost_usd=0.01,
+        ),
+        LeaderboardEntry(
+            model_id="flagship-pro",
+            tasks_run=3,
+            tasks_passed=3,
+            pass_at_1=1.0,
+            pass_by_difficulty={"easy": 1.0, "medium": 1.0, "hard": 1.0},
+            avg_latency_ms=600,
+            total_cost_usd=0.05,
+        ),
+    ]
+    router = SmartModelRouter(profiles=profiles, leaderboard=board, min_pass_rate=0.65)
+    # Even if mid-balanced were eligible, hard pass rate 0.0 disqualifies it.
+    assert router.route("Build a thread-safe distributed rate limiter.").selected_model == "flagship-pro"
+
+
+def test_execute_with_fallback_escalates_on_failure() -> None:
+    profiles = [
+        ModelProfile(model_id="demo/cheap-fast", tier="easy", input_cost_per_1m=0.10, output_cost_per_1m=0.20),
+        ModelProfile(model_id="demo/flagship-pro", tier="hard", input_cost_per_1m=2.50, output_cost_per_1m=7.50),
+    ]
+    # Force cheap-fast to be tried first on a medium task by giving it tier='medium'
+    forced_profiles = [
+        ModelProfile(model_id="demo/cheap-fast", tier="medium", input_cost_per_1m=0.10, output_cost_per_1m=0.20),
+        ModelProfile(model_id="demo/flagship-pro", tier="hard", input_cost_per_1m=2.50, output_cost_per_1m=7.50),
+    ]
+    router = SmartModelRouter(profiles=forced_profiles)
+    outcome = router.execute_with_fallback(BUILTIN_TASKS[1], DemoCodeGenerator())
+
+    assert outcome.passed is True
+    assert outcome.models_tried == ["demo/cheap-fast", "demo/flagship-pro"]
+    assert outcome.final_model == "demo/flagship-pro"
 
